@@ -1,0 +1,7 @@
+{
+  "name": "Banner",
+  "description": "تطبيق متكامل لقص لقطات شاشة المتاجر الإلكترونية بدقة ونسب مئوية محددة وتجميعها في بنرات تسويقية عالية الجودة بدون إنترنت وبأداء سريع.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
