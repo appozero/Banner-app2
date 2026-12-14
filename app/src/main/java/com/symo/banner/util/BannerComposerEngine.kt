@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -102,7 +103,8 @@ object BannerComposerEngine {
             val textConfig = config.textOverlayConfig
             val unifiedText = textConfig.unifiedText.trim()
             val hasUnifiedBarText = textConfig.mode == TextOverlayMode.UNIFIED_BANNER && unifiedText.isNotEmpty()
-            val textScale = textConfig.fontScale.coerceIn(0.7f, 1.5f)
+            val textScale = textConfig.fontScale.coerceIn(0.6f, 2.2f)
+            val isBold = textConfig.isBold
 
             var topBarHeight = 0
             var bottomBarHeight = 0
@@ -115,13 +117,14 @@ object BannerComposerEngine {
             ) {
                 val badgeColor = ImageProcessingUtils.parseColorSafe(textConfig.badgeColorHex, Color.parseColor("#18181B"))
                 val txtColor = if (isColorLight(badgeColor)) Color.parseColor("#09090B") else Color.WHITE
-                val textSizePx = (safeWidth * 0.042f * textScale).coerceIn(26f, 180f)
+                val textSizePx = (safeWidth * 0.042f * textScale).coerceIn(22f, 280f)
                 val availTextWidth = (safeWidth - (2 * config.outerMarginPx).coerceAtLeast(48)).coerceAtLeast(120)
 
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = txtColor
                     textSize = textSizePx
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    typeface = resolveTypeface(isBold)
+                    isFakeBoldText = isBold
                 }
                 val layout = StaticLayout.Builder
                     .obtain(unifiedText, 0, unifiedText.length, tp, availTextWidth)
@@ -200,7 +203,8 @@ object BannerComposerEngine {
                             text = itemText,
                             position = textConfig.perImagePosition,
                             badgeColorHex = textConfig.badgeColorHex,
-                            fontScale = textScale
+                            fontScale = textScale,
+                            isBold = isBold
                         )
                     }
                 }
@@ -245,10 +249,11 @@ object BannerComposerEngine {
                             text = unifiedText,
                             anchorRight = safeWidth - max(config.outerMarginPx, 24),
                             anchorTop = max(config.outerMarginPx, 24),
-                            maxPillWidth = (safeWidth * 0.72f),
-                            baseTextSize = (safeWidth * 0.036f * textScale).coerceIn(22f, 140f),
+                            maxPillWidth = (safeWidth * 0.80f),
+                            baseTextSize = (safeWidth * 0.036f * textScale).coerceIn(20f, 240f),
                             badgeColor = badgeColor,
                             textColor = txtColor,
+                            isBold = isBold,
                             alignRight = true
                         )
                     }
@@ -287,7 +292,8 @@ object BannerComposerEngine {
         text: String,
         position: PerImageTextPosition,
         badgeColorHex: String,
-        fontScale: Float
+        fontScale: Float,
+        isBold: Boolean
     ) {
         val cellW = cellRect.width().toFloat()
         val cellH = cellRect.height().toFloat()
@@ -295,13 +301,13 @@ object BannerComposerEngine {
 
         val badgeColor = ImageProcessingUtils.parseColorSafe(badgeColorHex, Color.parseColor("#18181B"))
         val txtColor = if (isColorLight(badgeColor)) Color.parseColor("#09090B") else Color.WHITE
-        val baseTextSize = (cellW * 0.088f * fontScale).coerceIn(18f, 120f)
+        val baseTextSize = (cellW * 0.088f * fontScale).coerceIn(16f, 220f)
 
         when (position) {
             PerImageTextPosition.BOTTOM_STRIP -> {
                 val hPad = (cellW * 0.06f).coerceAtLeast(10f)
                 val maxTextW = (cellW - 2f * hPad).coerceAtLeast(40f)
-                val paint = fittedTextPaint(text, baseTextSize, maxTextW, txtColor)
+                val paint = fittedTextPaint(text, baseTextSize, maxTextW, txtColor, isBold)
                 val fm = paint.fontMetrics
                 val textH = fm.descent - fm.ascent
                 val vPad = (paint.textSize * 0.42f).coerceAtLeast(8f)
@@ -336,7 +342,8 @@ object BannerComposerEngine {
                     maxPillWidth = maxPillW,
                     baseTextSize = baseTextSize,
                     badgeColor = badgeColor,
-                    textColor = txtColor
+                    textColor = txtColor,
+                    isBold = isBold
                 )
             }
 
@@ -352,6 +359,7 @@ object BannerComposerEngine {
                     baseTextSize = baseTextSize,
                     badgeColor = badgeColor,
                     textColor = txtColor,
+                    isBold = isBold,
                     alignRight = true
                 )
             }
@@ -369,11 +377,12 @@ object BannerComposerEngine {
         baseTextSize: Float,
         badgeColor: Int,
         textColor: Int,
+        isBold: Boolean,
         alignRight: Boolean = false
     ) {
-        val hPad = (baseTextSize * 0.85f).coerceAtLeast(14f)
+        val hPad = (baseTextSize * 0.78f).coerceAtLeast(14f)
         val availTextW = (maxPillWidth - 2f * hPad).coerceAtLeast(40f)
-        val paint = fittedTextPaint(text, baseTextSize, availTextW, textColor)
+        val paint = fittedTextPaint(text, baseTextSize, availTextW, textColor, isBold)
         val measuredW = paint.measureText(text)
         val fm = paint.fontMetrics
         val textH = fm.descent - fm.ascent
@@ -423,19 +432,29 @@ object BannerComposerEngine {
         canvas.drawText(text, textCenterX, baselineY, paint)
     }
 
+    private fun resolveTypeface(isBold: Boolean): Typeface {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.DEFAULT, if (isBold) 800 else 400, false)
+        } else {
+            Typeface.create(Typeface.DEFAULT, if (isBold) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
     private fun fittedTextPaint(
         text: String,
         desiredSize: Float,
         maxWidth: Float,
-        textColor: Int
+        textColor: Int,
+        isBold: Boolean
     ): Paint {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             textSize = desiredSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = resolveTypeface(isBold)
+            isFakeBoldText = isBold
         }
         var currentSize = desiredSize
-        val minSize = max(12f, desiredSize * 0.45f)
+        val minSize = max(12f, desiredSize * 0.4f)
         while (paint.measureText(text) > maxWidth && currentSize > minSize) {
             currentSize *= 0.9f
             paint.textSize = currentSize

@@ -31,12 +31,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SpaceDashboard
@@ -110,7 +113,7 @@ import com.symo.banner.ui.viewmodel.ScreenDestination
 import com.symo.banner.util.ExportHelper
 import com.symo.banner.util.ImageProcessingUtils
 import java.io.File
-import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1338,7 +1341,7 @@ private fun TextOverlayControlsTab(
                 }
             }
 
-            // Shared Badge Color & Font Size Row
+            // Badge Color & Bold Toggle Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1350,7 +1353,7 @@ private fun TextOverlayControlsTab(
                     color = TextBody
                 )
                 Text(
-                    text = "حجم الخط",
+                    text = "وزن الخط",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextBody
                 )
@@ -1398,34 +1401,128 @@ private fun TextOverlayControlsTab(
                     }
                 }
 
-                // Size Chips
-                val sizeOptions = listOf(
-                    "صغير" to 0.8f,
-                    "وسط" to 1.0f,
-                    "كبير" to 1.25f
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    sizeOptions.forEach { (label, scaleVal) ->
-                        val isSelected = abs(textCfg.fontScale - scaleVal) < 0.08f
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else PureWhite,
-                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else BorderMedium),
-                            modifier = Modifier
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { viewModel.setTextFontScale(scaleVal) }
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isSelected) PureWhite else TextBody
-                                )
+                // Bold Toggle Button
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (textCfg.isBold) MaterialTheme.colorScheme.primary else PureWhite,
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (textCfg.isBold) MaterialTheme.colorScheme.primary else BorderMedium
+                    ),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { viewModel.setTextBold(!textCfg.isBold) }
+                        .testTag("toggle_text_bold")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FormatBold,
+                            contentDescription = "خط عريض",
+                            tint = if (textCfg.isBold) PureWhite else TextBody,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "بولد",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (textCfg.isBold) PureWhite else TextBody
+                        )
+                    }
+                }
+            }
+
+            // Smooth, Low-Sensitivity Font Size Slider + Step Buttons (60% .. 220%)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "حجم الخط",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextBody
+                    )
+                    Text(
+                        text = "${(textCfg.fontScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = PureWhite,
+                        border = BorderStroke(1.dp, BorderMedium),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = textCfg.fontScale > 0.61f) {
+                                val next = (((textCfg.fontScale - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                                viewModel.setTextFontScale(next)
                             }
+                            .testTag("text_size_decrease")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.Remove,
+                                contentDescription = "تصغير الخط",
+                                tint = if (textCfg.fontScale > 0.61f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = textCfg.fontScale.coerceIn(0.6f, 2.2f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                            if (snapped != textCfg.fontScale) {
+                                viewModel.setTextFontScale(snapped)
+                            }
+                        },
+                        valueRange = 0.6f..2.2f,
+                        steps = 15,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                            .testTag("slider_text_size")
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = PureWhite,
+                        border = BorderStroke(1.dp, BorderMedium),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = textCfg.fontScale < 2.19f) {
+                                val next = (((textCfg.fontScale + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                                viewModel.setTextFontScale(next)
+                            }
+                            .testTag("text_size_increase")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "تكبير الخط",
+                                tint = if (textCfg.fontScale < 2.19f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }

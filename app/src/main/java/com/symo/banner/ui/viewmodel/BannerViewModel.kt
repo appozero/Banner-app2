@@ -458,9 +458,16 @@ class BannerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setTextFontScale(scale: Float) {
         _uiState.update {
-            it.copy(textOverlayConfig = it.textOverlayConfig.copy(fontScale = scale.coerceIn(0.75f, 1.4f)))
+            it.copy(textOverlayConfig = it.textOverlayConfig.copy(fontScale = scale.coerceIn(0.6f, 2.2f)))
         }
         schedulePreviewRefresh()
+    }
+
+    fun setTextBold(isBold: Boolean) {
+        _uiState.update {
+            it.copy(textOverlayConfig = it.textOverlayConfig.copy(isBold = isBold))
+        }
+        refreshBannerPreview()
     }
 
     fun setPerImageText(path: String, text: String) {
@@ -709,7 +716,8 @@ class BannerViewModel(application: Application) : AndroidViewModel(application) 
                 bannerPosition = runCatching { BannerTextPosition.valueOf(project.bannerTextPosition) }.getOrDefault(BannerTextPosition.BOTTOM_FOOTER),
                 perImagePosition = runCatching { PerImageTextPosition.valueOf(project.perImageTextPosition) }.getOrDefault(PerImageTextPosition.BOTTOM_STRIP),
                 badgeColorHex = project.textBadgeColorHex.ifBlank { "#18181B" },
-                fontScale = project.textScale.coerceIn(0.75f, 1.4f),
+                fontScale = project.textScale.coerceIn(0.6f, 2.2f),
+                isBold = project.isTextBold,
                 perImageTexts = parsedTexts
             )
 

@@ -72,5 +72,6 @@ data class TextOverlayConfig(
     val perImagePosition: PerImageTextPosition = PerImageTextPosition.BOTTOM_STRIP,
     val badgeColorHex: String = "#18181B",
     val fontScale: Float = 1.0f,
+    val isBold: Boolean = true,
     val perImageTexts: Map<String, String> = emptyMap()
 )
