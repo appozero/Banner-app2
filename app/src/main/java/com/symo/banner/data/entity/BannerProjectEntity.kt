@@ -29,5 +29,7 @@ data class BannerProjectEntity(
     val textBadgeColorHex: String = "#18181B",
     val textScale: Float = 1.0f,
     val isTextBold: Boolean = true,
+    val badgePosX: Float = 0.5f,
+    val badgePosY: Float = 0.90f,
     val perImageTextsJson: String = ""
 )

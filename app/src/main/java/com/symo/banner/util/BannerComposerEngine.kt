@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object BannerComposerEngine {
 
@@ -44,13 +45,23 @@ object BannerComposerEngine {
         val left: Int,
         val top: Int,
         val right: Int,
-        val bottom: Int
+        val bottom: Int,
+        val imageBottom: Int = bottom
+    )
+
+    data class BadgeBounds(
+        val index: Int,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float
     )
 
     data class BannerLayoutGeometry(
         val width: Int,
         val height: Int,
-        val cells: List<CellBounds>
+        val cells: List<CellBounds>,
+        val badges: List<BadgeBounds> = emptyList()
     )
 
     data class BannerRenderResult(
@@ -59,8 +70,8 @@ object BannerComposerEngine {
     )
 
     /**
-     * Generate the assembled banner bitmap AND its exact cell geometry (used for preview-only
-     * index badges and accurate tap hit-testing).
+     * Generate the assembled banner bitmap AND its exact cell & badge geometry
+     * (used for preview-only index badges, tap hit-testing, and long-press badge dragging).
      */
     suspend fun createBannerWithGeometry(
         imagePaths: List<String>,
@@ -94,12 +105,12 @@ object BannerComposerEngine {
                 min(croppedOrigW.toInt(), 1440)
             }
 
-            val cellHeight = (cellWidth * aspectRatio).toInt().coerceAtLeast(80)
+            val cellImageHeight = (cellWidth * aspectRatio).toInt().coerceAtLeast(80)
             val gridInnerWidth = (columns * cellWidth) + ((columns - 1) * config.spacingPx)
             val totalWidth = (2 * config.outerMarginPx) + gridInnerWidth
             val safeWidth = min(totalWidth, 8192)
 
-            // 3. Measure unified banner header/footer bar if active
+            // 3. Measure unified banner header/footer bar if active (sleek fixed padding & controlled height)
             val textConfig = config.textOverlayConfig
             val unifiedText = textConfig.unifiedText.trim()
             val hasUnifiedBarText = textConfig.mode == TextOverlayMode.UNIFIED_BANNER && unifiedText.isNotEmpty()
@@ -109,42 +120,76 @@ object BannerComposerEngine {
             var topBarHeight = 0
             var bottomBarHeight = 0
             var unifiedLayout: StaticLayout? = null
-            var unifiedBarPaint: TextPaint? = null
 
             if (hasUnifiedBarText &&
                 (textConfig.bannerPosition == BannerTextPosition.TOP_HEADER ||
-                    textConfig.bannerPosition == BannerTextPosition.BOTTOM_FOOTER)
+                    textConfig.bannerPosition == BannerTextPosition.BOTTOM_FOOTER ||
+                    textConfig.bannerPosition == BannerTextPosition.TOP_CORNER)
             ) {
                 val badgeColor = ImageProcessingUtils.parseColorSafe(textConfig.badgeColorHex, Color.parseColor("#18181B"))
                 val txtColor = if (isColorLight(badgeColor)) Color.parseColor("#09090B") else Color.WHITE
-                val textSizePx = (safeWidth * 0.042f * textScale).coerceIn(22f, 280f)
+
+                // Controlled padding & height so enlarging text doesn't balloon the entire banner strip
+                val vPad = (safeWidth * 0.018f).toInt().coerceIn(12, 34)
+                val maxBarHeight = (safeWidth * 0.145f).toInt().coerceAtLeast(72)
                 val availTextWidth = (safeWidth - (2 * config.outerMarginPx).coerceAtLeast(48)).coerceAtLeast(120)
 
-                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = txtColor
-                    textSize = textSizePx
-                    typeface = resolveTypeface(isBold)
-                    isFakeBoldText = isBold
-                }
-                val layout = StaticLayout.Builder
-                    .obtain(unifiedText, 0, unifiedText.length, tp, availTextWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(0f, 1.15f)
-                    .setMaxLines(3)
-                    .build()
+                var textSizePx = (safeWidth * (0.030f + textScale * 0.020f)).coerceIn(20f, safeWidth * 0.088f)
+                val minTextSizePx = 20f
 
-                val vPad = (textSizePx * 0.65f).toInt().coerceAtLeast(18)
-                val barHeight = layout.height + (2 * vPad)
+                var layout: StaticLayout
+                while (true) {
+                    val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = txtColor
+                        textSize = textSizePx
+                        typeface = resolveTypeface(isBold)
+                        isFakeBoldText = isBold
+                    }
+                    layout = StaticLayout.Builder
+                        .obtain(unifiedText, 0, unifiedText.length, tp, availTextWidth)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .setLineSpacing(0f, 1.08f)
+                        .setMaxLines(2)
+                        .build()
+
+                    if (layout.height + (2 * vPad) <= maxBarHeight || textSizePx <= minTextSizePx) {
+                        break
+                    }
+                    textSizePx = max(minTextSizePx, textSizePx * 0.9f)
+                }
+
+                val barHeight = (layout.height + (2 * vPad)).coerceAtMost(maxBarHeight)
                 if (textConfig.bannerPosition == BannerTextPosition.TOP_HEADER) {
                     topBarHeight = barHeight
                 } else {
                     bottomBarHeight = barHeight
                 }
                 unifiedLayout = layout
-                unifiedBarPaint = tp
             }
 
-            val gridTotalHeight = (2 * config.outerMarginPx) + (rows * cellHeight) + ((rows - 1) * config.spacingPx)
+            // 4. Reserve dedicated space below each image when PER_IMAGE + BOTTOM_STRIP is active
+            val isPerImageBottomStrip =
+                textConfig.mode == TextOverlayMode.PER_IMAGE &&
+                    textConfig.perImagePosition == PerImageTextPosition.BOTTOM_STRIP
+            val hasAnyPerImageText = imagePaths.any { !textConfig.perImageTexts[it].isNullOrBlank() }
+
+            val perImageBottomStripH = if (isPerImageBottomStrip && hasAnyPerImageText) {
+                val perImageBaseTextSize = (cellWidth * 0.088f * textScale).coerceIn(16f, 220f)
+                val probePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = perImageBaseTextSize
+                    typeface = resolveTypeface(isBold)
+                    isFakeBoldText = isBold
+                }
+                val fm = probePaint.fontMetrics
+                val textH = (fm.descent - fm.ascent).coerceAtLeast(perImageBaseTextSize)
+                val stripVPad = (cellWidth * 0.028f).coerceAtLeast(8f)
+                (textH + 2f * stripVPad).roundToInt().coerceAtLeast(36)
+            } else {
+                0
+            }
+
+            val cellTotalHeight = cellImageHeight + perImageBottomStripH
+            val gridTotalHeight = (2 * config.outerMarginPx) + (rows * cellTotalHeight) + ((rows - 1) * config.spacingPx)
             val totalHeight = topBarHeight + gridTotalHeight + bottomBarHeight
             val safeHeight = min(totalHeight, 16384)
 
@@ -154,8 +199,9 @@ object BannerComposerEngine {
 
             val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val cells = ArrayList<CellBounds>(numImages)
+            val badges = ArrayList<BadgeBounds>(numImages)
 
-            // 4. Render each cropped screenshot into its grid cell (with centered incomplete last row)
+            // 5. Render each cropped screenshot into its grid cell (with centered incomplete last row)
             for (index in 0 until numImages) {
                 val path = imagePaths[index]
                 val itemCrop = perImageCropSettings[path] ?: cropSettings
@@ -176,10 +222,20 @@ object BannerComposerEngine {
                 }
 
                 val x = config.outerMarginPx + rowCenterOffsetX + col * (cellWidth + config.spacingPx)
-                val y = topBarHeight + config.outerMarginPx + row * (cellHeight + config.spacingPx)
+                val y = topBarHeight + config.outerMarginPx + row * (cellTotalHeight + config.spacingPx)
 
-                val destRect = Rect(x, y, x + cellWidth, y + cellHeight)
-                cells.add(CellBounds(index = index, left = x, top = y, right = x + cellWidth, bottom = y + cellHeight))
+                val imageDestRect = Rect(x, y, x + cellWidth, y + cellImageHeight)
+                val totalCellRect = Rect(x, y, x + cellWidth, y + cellTotalHeight)
+                cells.add(
+                    CellBounds(
+                        index = index,
+                        left = x,
+                        top = y,
+                        right = x + cellWidth,
+                        bottom = y + cellTotalHeight,
+                        imageBottom = y + cellImageHeight
+                    )
+                )
 
                 val tileBitmap = ImageProcessingUtils.decodeAndCrop(
                     path = path,
@@ -189,7 +245,7 @@ object BannerComposerEngine {
 
                 if (tileBitmap != null) {
                     val srcRect = Rect(0, 0, tileBitmap.width, tileBitmap.height)
-                    canvas.drawBitmap(tileBitmap, srcRect, destRect, bitmapPaint)
+                    canvas.drawBitmap(tileBitmap, srcRect, imageDestRect, bitmapPaint)
                     tileBitmap.recycle()
                 }
 
@@ -197,24 +253,36 @@ object BannerComposerEngine {
                 if (textConfig.mode == TextOverlayMode.PER_IMAGE) {
                     val itemText = textConfig.perImageTexts[path]?.trim().orEmpty()
                     if (itemText.isNotEmpty()) {
-                        drawPerImageTextOverlay(
+                        val badgeRect = drawPerImageTextOverlay(
                             canvas = canvas,
-                            cellRect = destRect,
+                            imageRect = imageDestRect,
+                            stripRect = Rect(x, y + cellImageHeight, x + cellWidth, y + cellTotalHeight),
                             text = itemText,
                             position = textConfig.perImagePosition,
                             badgeColorHex = textConfig.badgeColorHex,
                             fontScale = textScale,
-                            isBold = isBold
+                            isBold = isBold,
+                            badgePosX = textConfig.badgePosX,
+                            badgePosY = textConfig.badgePosY
                         )
+                        if (badgeRect != null) {
+                            badges.add(
+                                BadgeBounds(
+                                    index = index,
+                                    left = badgeRect.left,
+                                    top = badgeRect.top,
+                                    right = badgeRect.right,
+                                    bottom = badgeRect.bottom
+                                )
+                            )
+                        }
                     }
                 }
             }
 
-            // 5. Draw Unified Banner Text (Header / Footer / Corner Pill)
+            // 6. Draw Unified Banner Text (Header / Footer strip)
             if (hasUnifiedBarText) {
                 val badgeColor = ImageProcessingUtils.parseColorSafe(textConfig.badgeColorHex, Color.parseColor("#18181B"))
-                val txtColor = if (isColorLight(badgeColor)) Color.parseColor("#09090B") else Color.WHITE
-
                 when (textConfig.bannerPosition) {
                     BannerTextPosition.TOP_HEADER -> {
                         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColor }
@@ -229,7 +297,8 @@ object BannerComposerEngine {
                         }
                     }
 
-                    BannerTextPosition.BOTTOM_FOOTER -> {
+                    BannerTextPosition.BOTTOM_FOOTER,
+                    BannerTextPosition.TOP_CORNER -> {
                         val barTop = (safeHeight - bottomBarHeight).toFloat()
                         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColor }
                         canvas.drawRect(0f, barTop, safeWidth.toFloat(), safeHeight.toFloat(), barPaint)
@@ -242,21 +311,6 @@ object BannerComposerEngine {
                             canvas.restore()
                         }
                     }
-
-                    BannerTextPosition.TOP_CORNER -> {
-                        drawFloatingPill(
-                            canvas = canvas,
-                            text = unifiedText,
-                            anchorRight = safeWidth - max(config.outerMarginPx, 24),
-                            anchorTop = max(config.outerMarginPx, 24),
-                            maxPillWidth = (safeWidth * 0.80f),
-                            baseTextSize = (safeWidth * 0.036f * textScale).coerceIn(20f, 240f),
-                            badgeColor = badgeColor,
-                            textColor = txtColor,
-                            isBold = isBold,
-                            alignRight = true
-                        )
-                    }
                 }
             }
 
@@ -265,7 +319,8 @@ object BannerComposerEngine {
                 geometry = BannerLayoutGeometry(
                     width = safeWidth,
                     height = safeHeight,
-                    cells = cells
+                    cells = cells,
+                    badges = badges
                 )
             )
         } catch (e: Throwable) {
@@ -288,57 +343,63 @@ object BannerComposerEngine {
 
     private fun drawPerImageTextOverlay(
         canvas: Canvas,
-        cellRect: Rect,
+        imageRect: Rect,
+        stripRect: Rect,
         text: String,
         position: PerImageTextPosition,
         badgeColorHex: String,
         fontScale: Float,
-        isBold: Boolean
-    ) {
-        val cellW = cellRect.width().toFloat()
-        val cellH = cellRect.height().toFloat()
-        if (cellW <= 0f || cellH <= 0f) return
+        isBold: Boolean,
+        badgePosX: Float,
+        badgePosY: Float
+    ): RectF? {
+        val cellW = imageRect.width().toFloat()
+        val cellH = imageRect.height().toFloat()
+        if (cellW <= 0f || cellH <= 0f) return null
 
         val badgeColor = ImageProcessingUtils.parseColorSafe(badgeColorHex, Color.parseColor("#18181B"))
         val txtColor = if (isColorLight(badgeColor)) Color.parseColor("#09090B") else Color.WHITE
         val baseTextSize = (cellW * 0.088f * fontScale).coerceIn(16f, 220f)
 
-        when (position) {
+        return when (position) {
             PerImageTextPosition.BOTTOM_STRIP -> {
-                val hPad = (cellW * 0.06f).coerceAtLeast(10f)
+                val stripH = stripRect.height().toFloat()
+                if (stripH <= 0f) return null
+
+                val hPad = (cellW * 0.05f).coerceAtLeast(10f)
                 val maxTextW = (cellW - 2f * hPad).coerceAtLeast(40f)
                 val paint = fittedTextPaint(text, baseTextSize, maxTextW, txtColor, isBold)
                 val fm = paint.fontMetrics
-                val textH = fm.descent - fm.ascent
-                val vPad = (paint.textSize * 0.42f).coerceAtLeast(8f)
-                val stripH = textH + 2f * vPad
 
-                val stripTop = (cellRect.bottom - stripH).coerceAtLeast(cellRect.top.toFloat())
                 val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ColorUtils.setAlphaComponent(badgeColor, 236)
+                    color = badgeColor
                 }
                 canvas.drawRect(
-                    cellRect.left.toFloat(),
-                    stripTop,
-                    cellRect.right.toFloat(),
-                    cellRect.bottom.toFloat(),
+                    stripRect.left.toFloat(),
+                    stripRect.top.toFloat(),
+                    stripRect.right.toFloat(),
+                    stripRect.bottom.toFloat(),
                     bgPaint
                 )
 
                 paint.textAlign = Paint.Align.CENTER
-                val centerX = cellRect.left + cellW / 2f
-                val baselineY = stripTop + (stripH / 2f) - ((fm.ascent + fm.descent) / 2f)
+                val centerX = stripRect.left + cellW / 2f
+                val baselineY = stripRect.top + (stripH / 2f) - ((fm.ascent + fm.descent) / 2f)
                 canvas.drawText(text, centerX, baselineY, paint)
+                null
             }
 
-            PerImageTextPosition.BOTTOM_BADGE -> {
-                val margin = (cellW * 0.055f).coerceAtLeast(10f)
-                val maxPillW = (cellW - 2f * margin).coerceAtLeast(50f)
-                drawFloatingPill(
+            PerImageTextPosition.BOTTOM_BADGE,
+            PerImageTextPosition.TOP_BADGE -> {
+                val margin = (cellW * 0.045f).coerceAtLeast(8f)
+                val maxPillW = (cellW - 2f * margin).coerceAtLeast(48f)
+                drawDraggableFloatingPill(
                     canvas = canvas,
+                    boundsRect = imageRect,
                     text = text,
-                    anchorCenterX = cellRect.left + cellW / 2f,
-                    anchorBottom = cellRect.bottom - margin,
+                    posX = badgePosX.coerceIn(0f, 1f),
+                    posY = badgePosY.coerceIn(0f, 1f),
+                    margin = margin,
                     maxPillWidth = maxPillW,
                     baseTextSize = baseTextSize,
                     badgeColor = badgeColor,
@@ -346,40 +407,22 @@ object BannerComposerEngine {
                     isBold = isBold
                 )
             }
-
-            PerImageTextPosition.TOP_BADGE -> {
-                val margin = (cellW * 0.055f).coerceAtLeast(10f)
-                val maxPillW = (cellW - 2f * margin).coerceAtLeast(50f)
-                drawFloatingPill(
-                    canvas = canvas,
-                    text = text,
-                    anchorRight = (cellRect.right - margin).toInt(),
-                    anchorTop = (cellRect.top + margin).toInt(),
-                    maxPillWidth = maxPillW,
-                    baseTextSize = baseTextSize,
-                    badgeColor = badgeColor,
-                    textColor = txtColor,
-                    isBold = isBold,
-                    alignRight = true
-                )
-            }
         }
     }
 
-    private fun drawFloatingPill(
+    private fun drawDraggableFloatingPill(
         canvas: Canvas,
+        boundsRect: Rect,
         text: String,
-        anchorRight: Int = 0,
-        anchorTop: Int = 0,
-        anchorCenterX: Float? = null,
-        anchorBottom: Float? = null,
+        posX: Float,
+        posY: Float,
+        margin: Float,
         maxPillWidth: Float,
         baseTextSize: Float,
         badgeColor: Int,
         textColor: Int,
-        isBold: Boolean,
-        alignRight: Boolean = false
-    ) {
+        isBold: Boolean
+    ): RectF {
         val hPad = (baseTextSize * 0.78f).coerceAtLeast(14f)
         val availTextW = (maxPillWidth - 2f * hPad).coerceAtLeast(40f)
         val paint = fittedTextPaint(text, baseTextSize, availTextW, textColor, isBold)
@@ -387,20 +430,18 @@ object BannerComposerEngine {
         val fm = paint.fontMetrics
         val textH = fm.descent - fm.ascent
 
-        val actualHPad = (paint.textSize * 0.8f).coerceAtLeast(12f)
-        val vPad = (paint.textSize * 0.42f).coerceAtLeast(8f)
+        val actualHPad = (paint.textSize * 0.78f).coerceAtLeast(12f)
+        val vPad = (paint.textSize * 0.40f).coerceAtLeast(8f)
         val pillW = min(maxPillWidth, measuredW + 2f * actualHPad)
-        val pillH = textH + 2f * vPad
+        val pillH = min((boundsRect.height() - 2f * margin).coerceAtLeast(24f), textH + 2f * vPad)
 
-        val left = when {
-            anchorCenterX != null -> anchorCenterX - pillW / 2f
-            alignRight -> anchorRight - pillW
-            else -> anchorRight.toFloat()
-        }
-        val top = when {
-            anchorBottom != null -> anchorBottom - pillH
-            else -> anchorTop.toFloat()
-        }
+        val minLeft = boundsRect.left + margin
+        val maxLeft = (boundsRect.right - margin - pillW).coerceAtLeast(minLeft)
+        val minTop = boundsRect.top + margin
+        val maxTop = (boundsRect.bottom - margin - pillH).coerceAtLeast(minTop)
+
+        val left = minLeft + posX.coerceIn(0f, 1f) * (maxLeft - minLeft)
+        val top = minTop + posY.coerceIn(0f, 1f) * (maxTop - minTop)
 
         val rect = RectF(left, top, left + pillW, top + pillH)
         val radius = pillH / 2f
@@ -430,6 +471,8 @@ object BannerComposerEngine {
         val textCenterX = rect.centerX()
         val baselineY = rect.centerY() - ((fm.ascent + fm.descent) / 2f)
         canvas.drawText(text, textCenterX, baselineY, paint)
+
+        return rect
     }
 
     private fun resolveTypeface(isBold: Boolean): Typeface {
@@ -454,7 +497,7 @@ object BannerComposerEngine {
             isFakeBoldText = isBold
         }
         var currentSize = desiredSize
-        val minSize = max(12f, desiredSize * 0.4f)
+        val minSize = max(12f, desiredSize * 0.35f)
         while (paint.measureText(text) > maxWidth && currentSize > minSize) {
             currentSize *= 0.9f
             paint.textSize = currentSize
@@ -479,6 +522,25 @@ object BannerComposerEngine {
                 by in cell.top.toFloat()..cell.bottom.toFloat()
             ) {
                 return cell.index
+            }
+        }
+        return null
+    }
+
+    /**
+     * Finds if (bx, by) hits a rendered per-image badge (with generous touch slop in bitmap px).
+     */
+    fun findBadgeAtGeometryCoord(
+        bx: Float,
+        by: Float,
+        geometry: BannerLayoutGeometry,
+        slopPx: Float = 24f
+    ): BadgeBounds? {
+        for (badge in geometry.badges) {
+            if (bx in (badge.left - slopPx)..(badge.right + slopPx) &&
+                by in (badge.top - slopPx)..(badge.bottom + slopPx)
+            ) {
+                return badge
             }
         }
         return null

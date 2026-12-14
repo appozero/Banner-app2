@@ -1,6 +1,7 @@
 package com.symo.banner.ui.screens
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -46,7 +49,6 @@ import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +58,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,8 +70,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,11 +84,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -128,9 +131,13 @@ fun BannerStudioScreen(
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showSaveProjectDialog by remember { mutableStateOf(false) }
-    var showControlsBottomSheet by remember { mutableStateOf(false) }
+    var showControlsPanel by remember { mutableStateOf(false) }
     var bottomSheetTab by remember { mutableIntStateOf(1) } // 1: Design (Spacing+Bg+Center), 2: Text, 3: Reorder
     var tappedImageIndex by remember { mutableStateOf<Int?>(null) }
+
+    BackHandler(enabled = showControlsPanel) {
+        showControlsPanel = false
+    }
 
     val addImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -154,8 +161,6 @@ fun BannerStudioScreen(
             viewModel.onStoragePermissionDenied(storagePermissionDeniedMsg)
         }
     }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     Scaffold(
         topBar = {
@@ -251,116 +256,118 @@ fun BannerStudioScreen(
             )
         },
         bottomBar = {
-            // Organized 2-Row Equal-Sized Studio Dock (No Scattered Buttons)
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (!showControlsPanel) {
+                // Organized 2-Row Equal-Sized Studio Dock (No Scattered Buttons)
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Row 1: Equal-Sized Columns Switcher (1 to 5)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "عدد الأعمدة:",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextBody
-                        )
-
+                        // Row 1: Equal-Sized Columns Switcher (1 to 5)
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
-                                .padding(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            (1..5).forEach { col ->
-                                val isSelected = uiState.columns == col
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                        .clickable { viewModel.setColumns(col) }
-                                        .testTag("col_chip_$col"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "$col",
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
-                                        ),
-                                        color = if (isSelected) PureWhite else PrimaryIndigoSelected
-                                    )
+                            Text(
+                                text = "عدد الأعمدة:",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = TextBody
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
+                                    .padding(3.dp)
+                            ) {
+                                (1..5).forEach { col ->
+                                    val isSelected = uiState.columns == col
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                            .clickable { viewModel.setColumns(col) }
+                                            .testTag("col_chip_$col"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$col",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                            ),
+                                            color = if (isSelected) PureWhite else PrimaryIndigoSelected
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Row 2: 4 Equal-Sized Tool Buttons (Reorder, Text, Design, Crop)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LuminousToolButton(
-                            label = "الترتيب",
-                            icon = Icons.Default.SpaceDashboard,
-                            onClick = {
-                                bottomSheetTab = 3
-                                showControlsBottomSheet = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dock_reorder_button")
-                        )
+                        // Row 2: 4 Equal-Sized Tool Buttons (Reorder, Text, Design, Crop)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LuminousToolButton(
+                                label = "الترتيب",
+                                icon = Icons.Default.SpaceDashboard,
+                                onClick = {
+                                    bottomSheetTab = 3
+                                    showControlsPanel = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dock_reorder_button")
+                            )
 
-                        LuminousToolButton(
-                            label = "النص",
-                            icon = Icons.Default.TextFields,
-                            isHighlighted = uiState.textOverlayConfig.mode != TextOverlayMode.NONE,
-                            onClick = {
-                                bottomSheetTab = 2
-                                showControlsBottomSheet = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dock_text_button")
-                        )
+                            LuminousToolButton(
+                                label = "النص",
+                                icon = Icons.Default.TextFields,
+                                isHighlighted = uiState.textOverlayConfig.mode != TextOverlayMode.NONE,
+                                onClick = {
+                                    bottomSheetTab = 2
+                                    showControlsPanel = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dock_text_button")
+                            )
 
-                        LuminousToolButton(
-                            label = "التصميم",
-                            icon = Icons.Default.Tune,
-                            onClick = {
-                                bottomSheetTab = 1
-                                showControlsBottomSheet = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dock_design_button")
-                        )
+                            LuminousToolButton(
+                                label = "التصميم",
+                                icon = Icons.Default.Tune,
+                                onClick = {
+                                    bottomSheetTab = 1
+                                    showControlsPanel = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dock_design_button")
+                            )
 
-                        LuminousToolButton(
-                            label = "القص",
-                            icon = Icons.Default.Crop,
-                            onClick = { viewModel.navigateTo(ScreenDestination.CropSettings) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dock_crop_button")
-                        )
+                            LuminousToolButton(
+                                label = "القص",
+                                icon = Icons.Default.Crop,
+                                onClick = { viewModel.navigateTo(ScreenDestination.CropSettings) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dock_crop_button")
+                            )
+                        }
                     }
                 }
             }
@@ -368,14 +375,18 @@ fun BannerStudioScreen(
         containerColor = MaterialTheme.colorScheme.background,
         modifier = modifier
     ) { innerPadding ->
+        val isBadgeDragEnabled = uiState.textOverlayConfig.mode == TextOverlayMode.PER_IMAGE &&
+            uiState.textOverlayConfig.perImagePosition != PerImageTextPosition.BOTTOM_STRIP
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .then(if (showControlsPanel) Modifier.imePadding() else Modifier)
         ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(if (showControlsPanel) 0.45f else 1f)
                     .fillMaxWidth()
             ) {
                 ZoomableBannerView(
@@ -388,6 +399,11 @@ fun BannerStudioScreen(
                     spacingPx = uiState.previewSpacingPx,
                     outerMarginPx = uiState.previewOuterMarginPx,
                     centerLastRow = uiState.centerLastRow,
+                    badgeDragEnabled = isBadgeDragEnabled,
+                    showHintPill = !showControlsPanel,
+                    onBadgePositionChanged = { posX, posY ->
+                        viewModel.setPerImageBadgePosition(posX, posY)
+                    },
                     onImageClick = { index -> tappedImageIndex = index },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -401,7 +417,7 @@ fun BannerStudioScreen(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp)
-                        .height(40.dp)
+                        .height(38.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .clickable(enabled = !uiState.isProcessing) {
                             addImageLauncher.launch(
@@ -426,6 +442,183 @@ fun BannerStudioScreen(
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = PrimaryIndigoSelected
                         )
+                    }
+                }
+            }
+
+            // Live Non-Modal Split Controls Panel (keeps preview bright & visible on top!)
+            if (showControlsPanel) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Compact Header Row: 3-Tab Switcher + Done/Collapse Button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, BorderIndigoLight),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val tabs = listOf(
+                                        Triple(1, "التصميم", Icons.Default.Tune),
+                                        Triple(2, "النص", Icons.Default.TextFields),
+                                        Triple(3, "الترتيب", Icons.Default.SpaceDashboard)
+                                    )
+                                    tabs.forEach { (tabId, title, icon) ->
+                                        val isSelected = bottomSheetTab == tabId
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                .clickable { bottomSheetTab = tabId },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = icon,
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) PureWhite else PrimaryIndigoSelected,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = title,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (isSelected) PureWhite else PrimaryIndigoSelected,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = { showControlsPanel = false },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = PureWhite
+                                ),
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("close_studio_panel_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = stringResource(R.string.done),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.done),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderLight)
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            when (bottomSheetTab) {
+                                1 -> {
+                                    DesignControlsTab(
+                                        uiState = uiState,
+                                        viewModel = viewModel
+                                    )
+                                }
+                                2 -> {
+                                    TextOverlayControlsTab(
+                                        uiState = uiState,
+                                        viewModel = viewModel
+                                    )
+                                }
+                                3 -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.background,
+                                        border = BorderStroke(1.dp, BorderLight),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "إظهار أرقام الصور في المعاينة",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = TextBody
+                                                )
+                                                Text(
+                                                    text = "تساعدك في الترتيب ولا تظهر في الصورة المحفوظة",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextMuted
+                                                )
+                                            }
+                                            Switch(
+                                                checked = uiState.showPreviewIndices,
+                                                onCheckedChange = { viewModel.setShowPreviewIndices(it) },
+                                                colors = SwitchDefaults.colors(
+                                                    checkedThumbColor = PureWhite,
+                                                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    ReorderImageStrip(
+                                        imagePaths = uiState.selectedImagePaths,
+                                        perImageTexts = uiState.textOverlayConfig.perImageTexts,
+                                        onMove = { from, to -> viewModel.moveImage(from, to) },
+                                        onRemove = { index -> viewModel.removeImage(index) },
+                                        onCropImage = { index ->
+                                            showControlsPanel = false
+                                            viewModel.openCropForImage(index)
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                     }
                 }
             }
@@ -573,156 +766,7 @@ fun BannerStudioScreen(
         }
     }
 
-    // Unified Modal Bottom Sheet (Design / Text / Reorder)
-    if (showControlsBottomSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showControlsBottomSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Equal-Sized 3-Tab Switcher Inside Sheet
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, BorderIndigoLight),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val tabs = listOf(
-                            Triple(1, "التصميم", Icons.Default.Tune),
-                            Triple(2, "النص", Icons.Default.TextFields),
-                            Triple(3, "الترتيب", Icons.Default.SpaceDashboard)
-                        )
-                        tabs.forEach { (tabId, title, icon) ->
-                            val isSelected = bottomSheetTab == tabId
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable { bottomSheetTab = tabId },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) PureWhite else PrimaryIndigoSelected,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isSelected) PureWhite else PrimaryIndigoSelected
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
-                when (bottomSheetTab) {
-                    1 -> {
-                        DesignControlsTab(
-                            uiState = uiState,
-                            viewModel = viewModel
-                        )
-                    }
-                    2 -> {
-                        TextOverlayControlsTab(
-                            uiState = uiState,
-                            viewModel = viewModel
-                        )
-                    }
-                    3 -> {
-                        // Preview-only numbering toggle
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.background,
-                            border = BorderStroke(1.dp, BorderLight),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "إظهار أرقام الصور في المعاينة",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = TextBody
-                                    )
-                                    Text(
-                                        text = "تساعدك في الترتيب ولا تظهر في الصورة المحفوظة",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.showPreviewIndices,
-                                    onCheckedChange = { viewModel.setShowPreviewIndices(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = PureWhite,
-                                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                                    )
-                                )
-                            }
-                        }
-
-                        ReorderImageStrip(
-                            imagePaths = uiState.selectedImagePaths,
-                            perImageTexts = uiState.textOverlayConfig.perImageTexts,
-                            onMove = { from, to -> viewModel.moveImage(from, to) },
-                            onRemove = { index -> viewModel.removeImage(index) },
-                            onCropImage = { index ->
-                                showControlsBottomSheet = false
-                                viewModel.openCropForImage(index)
-                            }
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = { showControlsBottomSheet = false },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.done),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = PureWhite
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-    }
 
     // Export Dialog with Equal-Sized Format Chips & Equal-Sized Action Buttons
     if (showExportDialog) {
@@ -1266,9 +1310,9 @@ private fun TextOverlayControlsTab(
                         .testTag("unified_text_input")
                 )
 
-                // Position Picker for Unified Banner Text
+                // Position Picker for Unified Banner Text (Header or Footer strip only — no corner badge)
                 Text(
-                    text = "مكان النص في البنر",
+                    text = "مكان الشريط في البنر",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextBody
                 )
@@ -1276,8 +1320,13 @@ private fun TextOverlayControlsTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    BannerTextPosition.entries.forEach { pos ->
-                        val isSelected = textCfg.bannerPosition == pos
+                    val unifiedPositions = listOf(
+                        BannerTextPosition.BOTTOM_FOOTER,
+                        BannerTextPosition.TOP_HEADER
+                    )
+                    unifiedPositions.forEach { pos ->
+                        val isSelected = textCfg.bannerPosition == pos ||
+                            (pos == BannerTextPosition.BOTTOM_FOOTER && textCfg.bannerPosition == BannerTextPosition.TOP_CORNER)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else PureWhite,
@@ -1303,9 +1352,9 @@ private fun TextOverlayControlsTab(
                     }
                 }
             } else {
-                // Position Picker for Per-Image Text
+                // Position Picker for Per-Image Text (Strip below photo vs Draggable floating badge)
                 Text(
-                    text = "مكان النص على الصورة",
+                    text = "شكل ومكان النص",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextBody
                 )
@@ -1313,29 +1362,78 @@ private fun TextOverlayControlsTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PerImageTextPosition.entries.forEach { pos ->
-                        val isSelected = textCfg.perImagePosition == pos
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else PureWhite,
-                            border = BorderStroke(
-                                1.2.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else BorderMedium
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { viewModel.setPerImageTextPosition(pos) }
+                    val isStripSelected = textCfg.perImagePosition == PerImageTextPosition.BOTTOM_STRIP
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isStripSelected) MaterialTheme.colorScheme.primaryContainer else PureWhite,
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (isStripSelected) MaterialTheme.colorScheme.primary else BorderMedium
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.setPerImageTextPosition(PerImageTextPosition.BOTTOM_STRIP) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text(
+                                text = "شريط أسفل الصورة",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isStripSelected) PrimaryIndigoSelected else TextBody,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    val isBadgeSelected = textCfg.perImagePosition != PerImageTextPosition.BOTTOM_STRIP
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isBadgeSelected) MaterialTheme.colorScheme.primaryContainer else PureWhite,
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (isBadgeSelected) MaterialTheme.colorScheme.primary else BorderMedium
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.setPerImageTextPosition(PerImageTextPosition.BOTTOM_BADGE) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text(
+                                text = "شارة على الصورة",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isBadgeSelected) PrimaryIndigoSelected else TextBody,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (textCfg.perImagePosition != PerImageTextPosition.BOTTOM_STRIP) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, BorderIndigoLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Text(
-                                    text = pos.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isSelected) PrimaryIndigoSelected else TextBody,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.OpenWith,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "اضغط مطولاً على أي شارة في المعاينة واسحبها لتحديد مكانها للكل",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PrimaryIndigoSelected
+                            )
                         }
                     }
                 }
@@ -1454,75 +1552,77 @@ private fun TextOverlayControlsTab(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, BorderMedium),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = textCfg.fontScale > 0.61f) {
-                                val next = (((textCfg.fontScale - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
-                                viewModel.setTextFontScale(next)
-                            }
-                            .testTag("text_size_decrease")
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Default.Remove,
-                                contentDescription = "تصغير الخط",
-                                tint = if (textCfg.fontScale > 0.61f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = PureWhite,
+                            border = BorderStroke(1.dp, BorderMedium),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = textCfg.fontScale > 0.61f) {
+                                    val next = (((textCfg.fontScale - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                                    viewModel.setTextFontScale(next)
+                                }
+                                .testTag("text_size_decrease")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Default.Remove,
+                                    contentDescription = "تصغير الخط",
+                                    tint = if (textCfg.fontScale > 0.61f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                    }
 
-                    Slider(
-                        value = textCfg.fontScale.coerceIn(0.6f, 2.2f),
-                        onValueChange = { raw ->
-                            val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
-                            if (snapped != textCfg.fontScale) {
-                                viewModel.setTextFontScale(snapped)
-                            }
-                        },
-                        valueRange = 0.6f..2.2f,
-                        steps = 15,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .testTag("slider_text_size")
-                    )
+                        Slider(
+                            value = textCfg.fontScale.coerceIn(0.6f, 2.2f),
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                                if (snapped != textCfg.fontScale) {
+                                    viewModel.setTextFontScale(snapped)
+                                }
+                            },
+                            valueRange = 0.6f..2.2f,
+                            steps = 15,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .testTag("slider_text_size")
+                        )
 
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, BorderMedium),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = textCfg.fontScale < 2.19f) {
-                                val next = (((textCfg.fontScale + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
-                                viewModel.setTextFontScale(next)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = PureWhite,
+                            border = BorderStroke(1.dp, BorderMedium),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = textCfg.fontScale < 2.19f) {
+                                    val next = (((textCfg.fontScale + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.6f, 2.2f)
+                                    viewModel.setTextFontScale(next)
+                                }
+                                .testTag("text_size_increase")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "تكبير الخط",
+                                    tint = if (textCfg.fontScale < 2.19f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                            .testTag("text_size_increase")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "تكبير الخط",
-                                tint = if (textCfg.fontScale < 2.19f) MaterialTheme.colorScheme.primary else TextMuted.copy(alpha = 0.4f),
-                                modifier = Modifier.size(18.dp)
-                            )
                         }
                     }
                 }

@@ -944,34 +944,13 @@ private fun LuminousCropControl(
                 }
             }
 
-            // Primary Control Row: Large Equal-Sized (-) and (+) Buttons (42.dp height)
+            // Primary Control Row: Large Equal-Sized (+) on right and (-) on left (42.dp height)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Large -1% Button
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, BorderMedium),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onValueChange((value - 1f).coerceAtLeast(0f)) }
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            imageVector = Icons.Default.Remove,
-                            contentDescription = "إنقاص",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                // Large +1% Button
+                // Large +1% Button (Right in RTL)
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.primary,
@@ -988,6 +967,27 @@ private fun LuminousCropControl(
                             contentDescription = "زيادة",
                             modifier = Modifier.size(20.dp),
                             tint = PureWhite
+                        )
+                    }
+                }
+
+                // Large -1% Button (Left in RTL)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, BorderMedium),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onValueChange((value - 1f).coerceAtLeast(0f)) }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "إنقاص",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

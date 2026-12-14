@@ -8,8 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,10 +50,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -59,10 +64,22 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.symo.banner.ui.theme.BorderIndigoLight
+import com.symo.banner.ui.theme.PrimaryIndigo
 import com.symo.banner.ui.theme.PrimaryIndigoSelected
 import com.symo.banner.util.BannerComposerEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+private data class BadgeDragPreview(
+    val activeCellIndex: Int,
+    val badgeWidthPx: Float,
+    val badgeHeightPx: Float,
+    val normX: Float,
+    val normY: Float
+)
 
 @Composable
 fun ZoomableBannerView(
@@ -75,12 +92,20 @@ fun ZoomableBannerView(
     spacingPx: Int = 24,
     outerMarginPx: Int = 32,
     centerLastRow: Boolean = true,
+    badgeDragEnabled: Boolean = false,
+    showHintPill: Boolean = true,
+    onBadgePositionChanged: ((Float, Float) -> Unit)? = null,
     onImageClick: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var activeBadgeDrag by remember { mutableStateOf<BadgeDragPreview?>(null) }
+
+    var lastTapTime by remember { mutableLongStateOf(0L) }
+    var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+    var pendingSingleTapJob by remember { mutableStateOf<Job?>(null) }
 
     val currentBitmap by rememberUpdatedState(bannerBitmap)
     val currentGeometry by rememberUpdatedState(layoutGeometry)
@@ -89,9 +114,94 @@ fun ZoomableBannerView(
     val currentSpacingPx by rememberUpdatedState(spacingPx)
     val currentOuterMarginPx by rememberUpdatedState(outerMarginPx)
     val currentCenterLastRow by rememberUpdatedState(centerLastRow)
+    val currentBadgeDragEnabled by rememberUpdatedState(badgeDragEnabled)
+    val currentOnBadgePositionChanged by rememberUpdatedState(onBadgePositionChanged)
     val currentOnImageClick by rememberUpdatedState(onImageClick)
 
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    fun screenToBitmapCoord(
+        screenPt: Offset,
+        w: Float,
+        h: Float,
+        bmpW: Float,
+        bmpH: Float,
+        curScale: Float,
+        curOffset: Offset
+    ): Offset {
+        val cx = w / 2f
+        val cy = h / 2f
+        val unscaledX = (screenPt.x - cx - curOffset.x) / curScale + cx
+        val unscaledY = (screenPt.y - cy - curOffset.y) / curScale + cy
+        val fitScale = min(w / bmpW, h / bmpH)
+        val drawnW = bmpW * fitScale
+        val drawnH = bmpH * fitScale
+        val bmpLeft = (w - drawnW) / 2f
+        val bmpTop = (h - drawnH) / 2f
+        return Offset(
+            x = (unscaledX - bmpLeft) / fitScale,
+            y = (unscaledY - bmpTop) / fitScale
+        )
+    }
+
+    fun triggerTapAt(screenPt: Offset) {
+        val bmp = currentBitmap ?: return
+        val callback = currentOnImageClick ?: return
+        val w = containerSize.width.toFloat()
+        val h = containerSize.height.toFloat()
+        if (w <= 0f || h <= 0f || currentImageCount <= 0) return
+
+        val bmpW = bmp.width.toFloat()
+        val bmpH = bmp.height.toFloat()
+        val pt = screenToBitmapCoord(screenPt, w, h, bmpW, bmpH, scale, offset)
+
+        if (pt.x in 0f..bmpW && pt.y in 0f..bmpH) {
+            val geom = currentGeometry
+            val hitIndex = if (geom != null) {
+                BannerComposerEngine.findImageIndexAtGeometryCoord(
+                    bx = pt.x,
+                    by = pt.y,
+                    geometry = geom
+                )
+            } else {
+                BannerComposerEngine.findImageIndexAtBitmapCoord(
+                    bx = pt.x,
+                    by = pt.y,
+                    bitmapWidth = bmp.width,
+                    bitmapHeight = bmp.height,
+                    numImages = currentImageCount,
+                    columns = currentColumns,
+                    spacingPx = currentSpacingPx,
+                    outerMarginPx = currentOuterMarginPx,
+                    centerLastRow = currentCenterLastRow
+                )
+            }
+            if (hitIndex != null) {
+                callback(hitIndex)
+            }
+        }
+    }
+
+    fun computeNormalizedBadgePos(
+        bx: Float,
+        by: Float,
+        cell: BannerComposerEngine.CellBounds,
+        pillW: Float,
+        pillH: Float
+    ): Pair<Float, Float> {
+        val cellW = (cell.right - cell.left).toFloat()
+        val margin = (cellW * 0.045f).coerceAtLeast(8f)
+        val minCx = cell.left + margin + pillW / 2f
+        val maxCx = (cell.right - margin - pillW / 2f).coerceAtLeast(minCx)
+        val minCy = cell.top + margin + pillH / 2f
+        val maxCy = (cell.imageBottom - margin - pillH / 2f).coerceAtLeast(minCy)
+
+        val nx = if (maxCx > minCx) ((bx - minCx) / (maxCx - minCx)).coerceIn(0f, 1f) else 0.5f
+        val ny = if (maxCy > minCy) ((by - minCy) / (maxCy - minCy)).coerceIn(0f, 1f) else 0.5f
+        return nx to ny
+    }
 
     Box(
         modifier = modifier
@@ -100,76 +210,212 @@ fun ZoomableBannerView(
             .background(MaterialTheme.colorScheme.background)
             .onSizeChanged { containerSize = it }
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(0.5f, 6f)
-                    offset = Offset(
-                        x = offset.x + pan.x,
-                        y = offset.y + pan.y
-                    )
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (scale > 1.2f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            scale = 2.2f
-                        }
-                    },
-                    onTap = { tapOffset ->
-                        val bmp = currentBitmap
-                        val callback = currentOnImageClick
-                        val w = containerSize.width.toFloat()
-                        val h = containerSize.height.toFloat()
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    val downId = firstDown.id
+                    val downPos = firstDown.position
 
-                        if (bmp != null && callback != null && w > 0f && h > 0f && currentImageCount > 0) {
-                            val cx = w / 2f
-                            val cy = h / 2f
+                    val w = containerSize.width.toFloat()
+                    val h = containerSize.height.toFloat()
+                    val bmp = currentBitmap
+                    val geom = currentGeometry
 
-                            val unscaledX = (tapOffset.x - cx - offset.x) / scale + cx
-                            val unscaledY = (tapOffset.y - cy - offset.y) / scale + cy
+                    val hitBadge = if (currentBadgeDragEnabled && bmp != null && geom != null && w > 0f && h > 0f) {
+                        val pt = screenToBitmapCoord(
+                            screenPt = downPos,
+                            w = w,
+                            h = h,
+                            bmpW = bmp.width.toFloat(),
+                            bmpH = bmp.height.toFloat(),
+                            curScale = scale,
+                            curOffset = offset
+                        )
+                        BannerComposerEngine.findBadgeAtGeometryCoord(
+                            bx = pt.x,
+                            by = pt.y,
+                            geometry = geom,
+                            slopPx = (36f / scale).coerceIn(18f, 60f)
+                        )
+                    } else null
 
-                            val bmpW = bmp.width.toFloat()
-                            val bmpH = bmp.height.toFloat()
-                            val fitScale = min(w / bmpW, h / bmpH)
-                            val drawnW = bmpW * fitScale
-                            val drawnH = bmpH * fitScale
-                            val bmpLeft = (w - drawnW) / 2f
-                            val bmpTop = (h - drawnH) / 2f
+                    val hitCell = if (hitBadge != null && geom != null) {
+                        geom.cells.firstOrNull { it.index == hitBadge.index }
+                    } else null
 
-                            val bx = (unscaledX - bmpLeft) / fitScale
-                            val by = (unscaledY - bmpTop) / fitScale
+                    var isDraggingBadge = false
+                    var isTransforming = false
+                    var movedPastSlop = false
+                    var alreadyHandledUp = false
+                    var lastSinglePos = downPos
+                    var prevMultiCentroid: Offset? = null
+                    var prevMultiSpan: Float? = null
 
-                            if (bx in 0f..bmpW && by in 0f..bmpH) {
-                                val geom = currentGeometry
-                                val hitIndex = if (geom != null) {
-                                    BannerComposerEngine.findImageIndexAtGeometryCoord(
-                                        bx = bx,
-                                        by = by,
-                                        geometry = geom
-                                    )
-                                } else {
-                                    BannerComposerEngine.findImageIndexAtBitmapCoord(
-                                        bx = bx,
-                                        by = by,
-                                        bitmapWidth = bmp.width,
-                                        bitmapHeight = bmp.height,
-                                        numImages = currentImageCount,
-                                        columns = currentColumns,
-                                        spacingPx = currentSpacingPx,
-                                        outerMarginPx = currentOuterMarginPx,
-                                        centerLastRow = currentCenterLastRow
-                                    )
+                    // Phase A: Detect long-press on badge before committing to transform
+                    if (hitBadge != null && hitCell != null && currentBadgeDragEnabled) {
+                        val outcome = withTimeoutOrNull(360L) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.size >= 2) {
+                                    isTransforming = true
+                                    return@withTimeoutOrNull "multi"
                                 }
-                                if (hitIndex != null) {
-                                    callback(hitIndex)
+                                val primary = event.changes.firstOrNull { it.id == downId } ?: event.changes.firstOrNull()
+                                if (primary == null || !primary.pressed) {
+                                    return@withTimeoutOrNull "up"
+                                }
+                                lastSinglePos = primary.position
+                                if ((primary.position - downPos).getDistance() > viewConfiguration.touchSlop) {
+                                    movedPastSlop = true
+                                    isTransforming = true
+                                    return@withTimeoutOrNull "slop"
+                                }
+                            }
+                        }
+
+                        when (outcome) {
+                            null -> {
+                                // Long press threshold reached cleanly without moving!
+                                isDraggingBadge = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val pillW = (hitBadge.right - hitBadge.left).coerceAtLeast(24f)
+                                val pillH = (hitBadge.bottom - hitBadge.top).coerceAtLeast(16f)
+                                val (initNx, initNy) = computeNormalizedBadgePos(
+                                    bx = (hitBadge.left + hitBadge.right) / 2f,
+                                    by = (hitBadge.top + hitBadge.bottom) / 2f,
+                                    cell = hitCell,
+                                    pillW = pillW,
+                                    pillH = pillH
+                                )
+                                activeBadgeDrag = BadgeDragPreview(
+                                    activeCellIndex = hitCell.index,
+                                    badgeWidthPx = pillW,
+                                    badgeHeightPx = pillH,
+                                    normX = initNx,
+                                    normY = initNy
+                                )
+                            }
+                            "up" -> {
+                                alreadyHandledUp = true
+                            }
+                        }
+                    }
+
+                    // Phase B: Either live badge dragging OR normal pan/zoom/tap handling
+                    if (isDraggingBadge && hitBadge != null && hitCell != null && bmp != null) {
+                        val bmpW = bmp.width.toFloat()
+                        val bmpH = bmp.height.toFloat()
+                        val pillW = (hitBadge.right - hitBadge.left).coerceAtLeast(24f)
+                        val pillH = (hitBadge.bottom - hitBadge.top).coerceAtLeast(16f)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val primary = event.changes.firstOrNull { it.id == downId }
+                            if (primary == null || !primary.pressed) {
+                                val finalDrag = activeBadgeDrag
+                                activeBadgeDrag = null
+                                if (finalDrag != null) {
+                                    currentOnBadgePositionChanged?.invoke(finalDrag.normX, finalDrag.normY)
+                                }
+                                break
+                            }
+                            primary.consume()
+                            val pt = screenToBitmapCoord(
+                                screenPt = primary.position,
+                                w = w,
+                                h = h,
+                                bmpW = bmpW,
+                                bmpH = bmpH,
+                                curScale = scale,
+                                curOffset = offset
+                            )
+                            val (nx, ny) = computeNormalizedBadgePos(
+                                bx = pt.x,
+                                by = pt.y,
+                                cell = hitCell,
+                                pillW = pillW,
+                                pillH = pillH
+                            )
+                            activeBadgeDrag = BadgeDragPreview(
+                                activeCellIndex = hitCell.index,
+                                badgeWidthPx = pillW,
+                                badgeHeightPx = pillH,
+                                normX = nx,
+                                normY = ny
+                            )
+                        }
+                    } else if (!alreadyHandledUp) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                alreadyHandledUp = true
+                                break
+                            }
+
+                            if (pressed.size >= 2) {
+                                isTransforming = true
+                                movedPastSlop = true
+                                val centroid = Offset(
+                                    x = pressed.map { it.position.x }.average().toFloat(),
+                                    y = pressed.map { it.position.y }.average().toFloat()
+                                )
+                                val span = pressed.map { (it.position - centroid).getDistance() }.average().toFloat()
+
+                                val prevC = prevMultiCentroid
+                                val prevS = prevMultiSpan
+                                if (prevC != null && prevS != null && prevS > 1f) {
+                                    val zoomChange = (span / prevS).coerceIn(0.8f, 1.25f)
+                                    val panChange = centroid - prevC
+                                    scale = (scale * zoomChange).coerceIn(0.5f, 6f)
+                                    offset = Offset(offset.x + panChange.x, offset.y + panChange.y)
+                                }
+                                prevMultiCentroid = centroid
+                                prevMultiSpan = span
+                                pressed.forEach { it.consume() }
+                            } else {
+                                prevMultiCentroid = null
+                                prevMultiSpan = null
+                                val change = pressed.first()
+                                val delta = change.position - lastSinglePos
+                                lastSinglePos = change.position
+
+                                if (!movedPastSlop && (change.position - downPos).getDistance() > viewConfiguration.touchSlop) {
+                                    movedPastSlop = true
+                                    isTransforming = true
+                                }
+
+                                if (isTransforming) {
+                                    offset = Offset(offset.x + delta.x, offset.y + delta.y)
+                                    change.consume()
                                 }
                             }
                         }
                     }
-                )
+
+                    // Handle clean single tap vs double tap
+                    if (alreadyHandledUp && !isDraggingBadge && !movedPastSlop && !isTransforming) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapTime <= 280L && (downPos - lastTapPos).getDistance() < viewConfiguration.touchSlop * 4f) {
+                            pendingSingleTapJob?.cancel()
+                            lastTapTime = 0L
+                            if (scale > 1.2f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.2f
+                            }
+                        } else {
+                            lastTapTime = now
+                            lastTapPos = downPos
+                            pendingSingleTapJob?.cancel()
+                            pendingSingleTapJob = coroutineScope.launch {
+                                delay(230L)
+                                triggerTapAt(downPos)
+                            }
+                        }
+                    }
+                }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -237,6 +483,54 @@ fun ZoomableBannerView(
                             }
                         }
                     }
+
+                    // Live Ghost Pill Overlay across all badge cells while long-press dragging
+                    val dragPreview = activeBadgeDrag
+                    if (dragPreview != null && layoutGeometry != null && layoutGeometry.width > 0 && layoutGeometry.height > 0) {
+                        val geomW = layoutGeometry.width.toFloat()
+                        val geomH = layoutGeometry.height.toFloat()
+
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                layoutGeometry.badges.forEach { b ->
+                                    val cell = layoutGeometry.cells.firstOrNull { it.index == b.index } ?: return@forEach
+                                    val cellW = (cell.right - cell.left).toFloat()
+                                    val margin = (cellW * 0.045f).coerceAtLeast(8f)
+                                    val bw = (b.right - b.left).coerceAtLeast(20f)
+                                    val bh = (b.bottom - b.top).coerceAtLeast(16f)
+
+                                    val minLeft = cell.left + margin
+                                    val maxLeft = (cell.right - margin - bw).coerceAtLeast(minLeft)
+                                    val minTop = cell.top + margin
+                                    val maxTop = (cell.imageBottom - margin - bh).coerceAtLeast(minTop)
+
+                                    val previewLeft = minLeft + dragPreview.normX * (maxLeft - minLeft)
+                                    val previewTop = minTop + dragPreview.normY * (maxTop - minTop)
+
+                                    val pxLeft = ((previewLeft / geomW) * drawnWPx).roundToInt()
+                                    val pxTop = ((previewTop / geomH) * drawnHPx).roundToInt()
+                                    val wDp = with(density) { ((bw / geomW) * drawnWPx).toDp() }
+                                    val hDp = with(density) { ((bh / geomH) * drawnHPx).toDp() }
+                                    val isPrimary = cell.index == dragPreview.activeCellIndex
+
+                                    Box(
+                                        modifier = Modifier
+                                            .absoluteOffset { IntOffset(pxLeft, pxTop) }
+                                            .size(width = wDp, height = hDp)
+                                            .background(
+                                                color = if (isPrimary) PrimaryIndigo.copy(alpha = 0.45f) else PrimaryIndigo.copy(alpha = 0.25f),
+                                                shape = CircleShape
+                                            )
+                                            .border(
+                                                width = if (isPrimary) 2.dp else 1.dp,
+                                                color = if (isPrimary) Color.White else Color.White.copy(alpha = 0.8f),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -268,8 +562,42 @@ fun ZoomableBannerView(
             }
         }
 
-        // Interactive Hint Pill at Bottom Center
-        if (bannerBitmap != null && !isProcessing && onImageClick != null) {
+        // Active Badge Dragging Status Pill at Top Center
+        AnimatedVisibility(
+            visible = activeBadgeDrag != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = PrimaryIndigo,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenWith,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "اسحب لتحديد مكان الشارة لجميع الصور",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        // Interactive Hint Pill at Bottom Center (hidden while split panel is open)
+        if (bannerBitmap != null && !isProcessing && showHintPill && activeBadgeDrag == null && onImageClick != null) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -291,7 +619,11 @@ fun ZoomableBannerView(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "اضغط على أي صورة لتعديل القص أو كتابة النص",
+                        text = if (badgeDragEnabled) {
+                            "اضغط للصورة • ضغطة مطولة على الشارة لتحريكها"
+                        } else {
+                            "اضغط على أي صورة لتعديل القص أو كتابة النص"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = PrimaryIndigoSelected
                     )

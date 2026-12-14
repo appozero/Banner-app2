@@ -155,6 +155,8 @@ class BannerRepository(private val db: AppDatabase, private val context: Context
             textBadgeColorHex = textOverlayConfig.badgeColorHex,
             textScale = textOverlayConfig.fontScale,
             isTextBold = textOverlayConfig.isBold,
+            badgePosX = textOverlayConfig.badgePosX,
+            badgePosY = textOverlayConfig.badgePosY,
             perImageTextsJson = textsJsonObj.toString()
         )
         db.projectDao().insertProject(entity)

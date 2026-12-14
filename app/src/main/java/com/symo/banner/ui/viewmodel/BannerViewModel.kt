@@ -436,8 +436,13 @@ class BannerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setBannerTextPosition(position: BannerTextPosition) {
+        val safePosition = if (position == BannerTextPosition.TOP_CORNER) {
+            BannerTextPosition.BOTTOM_FOOTER
+        } else {
+            position
+        }
         _uiState.update {
-            it.copy(textOverlayConfig = it.textOverlayConfig.copy(bannerPosition = position))
+            it.copy(textOverlayConfig = it.textOverlayConfig.copy(bannerPosition = safePosition))
         }
         refreshBannerPreview()
     }
@@ -445,6 +450,18 @@ class BannerViewModel(application: Application) : AndroidViewModel(application) 
     fun setPerImageTextPosition(position: PerImageTextPosition) {
         _uiState.update {
             it.copy(textOverlayConfig = it.textOverlayConfig.copy(perImagePosition = position))
+        }
+        refreshBannerPreview()
+    }
+
+    fun setPerImageBadgePosition(posX: Float, posY: Float) {
+        _uiState.update {
+            it.copy(
+                textOverlayConfig = it.textOverlayConfig.copy(
+                    badgePosX = posX.coerceIn(0f, 1f),
+                    badgePosY = posY.coerceIn(0f, 1f)
+                )
+            )
         }
         refreshBannerPreview()
     }
@@ -710,14 +727,24 @@ class BannerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
+            val parsedBannerPos = runCatching { BannerTextPosition.valueOf(project.bannerTextPosition) }
+                .getOrDefault(BannerTextPosition.BOTTOM_FOOTER)
+            val safeBannerPos = if (parsedBannerPos == BannerTextPosition.TOP_CORNER) {
+                BannerTextPosition.BOTTOM_FOOTER
+            } else {
+                parsedBannerPos
+            }
+
             val restoredTextConfig = TextOverlayConfig(
                 mode = runCatching { TextOverlayMode.valueOf(project.textOverlayMode) }.getOrDefault(TextOverlayMode.NONE),
                 unifiedText = project.unifiedText,
-                bannerPosition = runCatching { BannerTextPosition.valueOf(project.bannerTextPosition) }.getOrDefault(BannerTextPosition.BOTTOM_FOOTER),
+                bannerPosition = safeBannerPos,
                 perImagePosition = runCatching { PerImageTextPosition.valueOf(project.perImageTextPosition) }.getOrDefault(PerImageTextPosition.BOTTOM_STRIP),
                 badgeColorHex = project.textBadgeColorHex.ifBlank { "#18181B" },
                 fontScale = project.textScale.coerceIn(0.6f, 2.2f),
                 isBold = project.isTextBold,
+                badgePosX = project.badgePosX.coerceIn(0f, 1f),
+                badgePosY = project.badgePosY.coerceIn(0f, 1f),
                 perImageTexts = parsedTexts
             )
 
