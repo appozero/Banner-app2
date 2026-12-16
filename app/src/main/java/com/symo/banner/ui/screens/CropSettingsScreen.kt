@@ -56,6 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -89,14 +90,17 @@ import com.symo.banner.data.entity.CropPresetEntity
 import com.symo.banner.data.model.CropSettings
 import com.symo.banner.ui.components.CropOverlayView
 import com.symo.banner.ui.theme.AccentAmberDark
+import com.symo.banner.ui.theme.BorderField
 import com.symo.banner.ui.theme.BorderLight
 import com.symo.banner.ui.theme.BorderMedium
 import com.symo.banner.ui.theme.BorderSubtle
 import com.symo.banner.ui.theme.PrimaryIndigoSelected
 import com.symo.banner.ui.theme.PureWhite
+import com.symo.banner.ui.theme.SurfaceSubtle
 import com.symo.banner.ui.theme.TextBody
 import com.symo.banner.ui.theme.TextDarkGray
 import com.symo.banner.ui.theme.TextMuted
+import com.symo.banner.ui.theme.TextSecondary
 import com.symo.banner.ui.viewmodel.BannerUiState
 import com.symo.banner.ui.viewmodel.BannerViewModel
 import com.symo.banner.ui.viewmodel.ScreenDestination
@@ -677,6 +681,15 @@ fun CropSettingsScreen(
                         onValueChange = { presetNameInput = it },
                         label = { Text("اسم النموذج (مثل: متجر أمازون، سلة، نون)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = BorderField,
+                            focusedContainerColor = PureWhite,
+                            unfocusedContainerColor = SurfaceSubtle,
+                            focusedLabelColor = MaterialTheme.colorScheme.primary,
+                            unfocusedLabelColor = TextSecondary
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
 

@@ -36,6 +36,7 @@ val TextMuted = Color(0xFF71717A)
 val BorderLight = Color(0xFFE4E4E7)
 val BorderSubtle = Color(0xFFF4F4F5)
 val BorderMedium = Color(0xFFD4D4D8)
+val BorderField = Color(0xFF52525B)
 val BorderIndigoLight = Color(0xFFE4E4E7)
 
 // Error & Danger
